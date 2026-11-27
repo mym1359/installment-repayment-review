@@ -1,0 +1,85 @@
+name: Weekly verification
+
+on:
+  schedule:
+    - cron: "20 10 * * 1"
+      timezone: "Asia/Tehran"
+  workflow_dispatch:
+    inputs:
+      record:
+        description: "Record this week's verification on the default branch"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-verification
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      REPORT_PATH: docs/latest-weekly-check.md
+      RECORD_REPORT: ${{ github.event_name == 'schedule' || inputs.record }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check the current reporting week
+        id: week
+        run: |
+          week=$(TZ=Asia/Tehran date +%G-W%V)
+          echo "id=$week" >> "$GITHUB_OUTPUT"
+          if [[ "$RECORD_REPORT" == "true" && -f "$REPORT_PATH" ]] && grep -Fxq "Week: $week" "$REPORT_PATH"; then
+            echo "Verification was already recorded for $week."
+            echo "duplicate=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.week.outputs.duplicate != 'true'
+        with:
+          node-version: 22
+
+      - name: Run the prototype tests
+        id: tests
+        if: steps.week.outputs.duplicate != 'true'
+        continue-on-error: true
+        run: npm test
+
+      - name: Check the reproducible evaluation
+        id: evaluation
+        if: steps.week.outputs.duplicate != 'true'
+        continue-on-error: true
+        run: npm run evaluate -- --check
+
+      - name: Commit the verification report
+        if: env.RECORD_REPORT == 'true' && steps.week.outputs.duplicate != 'true'
+        env:
+          REPORT_WEEK: ${{ steps.week.outputs.id }}
+          TESTS: ${{ steps.tests.outcome }}
+          EVALUATION: ${{ steps.evaluation.outcome }}
+        run: |
+          revision=$(git rev-parse HEAD)
+          {
+            printf '# Latest weekly verification\n\n'
+            printf 'Week: %s\n\n' "$REPORT_WEEK"
+            printf -- '- Checked at: %s\n' "$(date -u +'%Y-%m-%d %H:%M UTC')"
+            printf -- '- Tested revision: [%s](%s/%s/commit/%s)\n' "$revision" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$revision"
+            printf -- '- Prototype tests: **%s**\n' "$TESTS"
+            printf -- '- Synthetic evaluation reproducibility: **%s**\n' "$EVALUATION"
+            printf -- '- [Workflow run](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > "$REPORT_PATH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$REPORT_PATH"
+          git commit -m "chore: record weekly verification ($REPORT_WEEK)"
+          git push origin "HEAD:refs/heads/$DEFAULT_BRANCH"
+
+      - name: Flag unsuccessful checks
+        if: steps.week.outputs.duplicate != 'true' && (steps.tests.outcome != 'success' || steps.evaluation.outcome != 'success')
+        run: exit 1

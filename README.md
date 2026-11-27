@@ -30,3 +30,7 @@ The reproducible evaluation covers eight hand-written edge cases, including a da
 - `docs/` documents methods, evidence limits, and an independent evaluation design.
 
 The [portfolio repository](https://github.com/mym1359/mym.name) pins a Git submodule revision of this project. Its build publishes `demo/` and reads the bilingual case-study content from `docs/portfolio-case-study.mjs`. All form calculations run locally in the browser. The demo has no backend, account system, persistent case storage, or automatic payment actions. Use fictional inputs. See the reviewer protocol for how authorized future evaluation could track repayment and operational outcomes.
+
+## Weekly verification
+
+[GitHub Actions](https://github.com/mym1359/installment-repayment-review/actions/workflows/weekly-verification.yml) runs the prototype tests and checks the synthetic evaluation every Monday at 10:20 in Tehran. The workflow bot updates `docs/latest-weekly-check.md` once per reporting week, and earlier reports are available in the file's Git history. Manual runs check the project without changing the repository by default. Select **Record this week's verification** to record an eligible manual run.
